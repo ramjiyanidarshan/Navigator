@@ -7,6 +7,8 @@ column views, tabs, and a live speed graph while files are copied or moved.
 
 ![A copy in progress, with its speed graph](docs/transfers.png)
 
+![Folders side by side in columns](docs/columns.png)
+
 ## Features
 
 - Icon, list and side-by-side column views, with previews of images
@@ -43,6 +45,8 @@ To install it for everyone:
 ```bash
 cargo build --release && sudo PREFIX=/usr/local ./install.sh
 ```
+
+To make a `.deb` package in `dist`, install `dpkg-dev` and run `./package-deb.sh`.
 
 ## Shortcuts
 

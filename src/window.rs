@@ -1363,7 +1363,7 @@ impl Window {
         let about = adw::AboutDialog::builder()
             .application_name("Navigator")
             .application_icon(APP_ID)
-            .version("1.0")
+            .version(env!("CARGO_PKG_VERSION"))
             .developer_name("Dwaidh Labs")
             .comments("A light file manager with icon, list and column views, tabs, and live transfer graphs.")
             .developers(["Darshan Ramjiyani"])

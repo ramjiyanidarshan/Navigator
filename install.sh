@@ -11,6 +11,7 @@ set -euo pipefail
 D="$(cd "$(dirname "$0")" && pwd)"; ID=io.github.ramjiyanidarshan.Navigator
 P="${PREFIX:-$HOME/.local}"; BIN="$P/bin/navigator"
 APPS="$P/share/applications"; ICONS="$P/share/icons/hicolor"
+META="$P/share/metainfo/$ID.metainfo.xml"
 
 refresh() {
   update-desktop-database -q "$APPS" 2>/dev/null || true
@@ -20,7 +21,7 @@ if [ "${1:-}" = uninstall ]; then
   if [ "$(xdg-mime query default inode/directory 2>/dev/null)" = "$ID.desktop" ]; then
     echo "Navigator was your default file manager. Choose another one in your settings."
   fi
-  rm -f "$BIN" "$APPS/$ID.desktop" "$ICONS/scalable/apps/$ID.svg"
+  rm -f "$BIN" "$APPS/$ID.desktop" "$ICONS/scalable/apps/$ID.svg" "$META"
   refresh; echo "Removed."; exit
 fi
 NEW="$D/target/release/navigator"
@@ -33,6 +34,7 @@ elif [ ! -x "$NEW" ]; then
 fi
 install -Dm755 "$NEW" "$BIN"
 install -Dm644 "$D/data/$ID.svg" "$ICONS/scalable/apps/$ID.svg"
+install -Dm644 "$D/data/$ID.metainfo.xml" "$META"
 install -d "$APPS"
 # Quote the path only when it has a space: xdg-open skips launchers with a quoted program.
 case "$BIN" in *" "*) RUN="\"$BIN\"" ;; *) RUN="$BIN" ;; esac

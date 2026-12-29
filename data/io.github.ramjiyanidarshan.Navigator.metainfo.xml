@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Darshan Ramjiyani and Dwaidh Labs -->
+<component type="desktop-application">
+  <id>io.github.ramjiyanidarshan.Navigator</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Navigator</name>
+  <summary>Browse, copy and move your files</summary>
+  <developer id="io.github.ramjiyanidarshan">
+    <name>Darshan Ramjiyani</name>
+  </developer>
+  <description>
+    <p>Navigator is a light file manager. See your files as icons, as a list, or as columns side by side, and watch the speed of every copy on a live graph.</p>
+    <ul>
+      <li>Icon, list and column views, with previews of images</li>
+      <li>Tabs, and search through sub-folders</li>
+      <li>Copies and moves with a speed graph, time left, pause and cancel</li>
+      <li>Copy and paste that also works with GNOME Files</li>
+      <li>Undo for renames and for moves on the same disk</li>
+    </ul>
+    <p>Files are copied under a temporary name first, so a cancelled copy or a full disk never leaves a half-written file. When moving to another disk, each original is deleted only after its copy is complete.</p>
+  </description>
+  <launchable type="desktop-id">io.github.ramjiyanidarshan.Navigator.desktop</launchable>
+  <provides>
+    <binary>navigator</binary>
+  </provides>
+  <url type="homepage">https://github.com/ramjiyanidarshan/Navigator</url>
+  <url type="bugtracker">https://github.com/ramjiyanidarshan/Navigator/issues</url>
+  <url type="vcs-browser">https://github.com/ramjiyanidarshan/Navigator</url>
+  <url type="contribute">https://github.com/ramjiyanidarshan/Navigator/blob/main/CONTRIBUTING.md</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Go through folders side by side</caption>
+      <image type="source" width="1000" height="640">https://raw.githubusercontent.com/ramjiyanidarshan/Navigator/main/docs/columns.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Watch the speed of a copy, and pause or cancel it</caption>
+      <image type="source" width="1120" height="720">https://raw.githubusercontent.com/ramjiyanidarshan/Navigator/main/docs/transfers.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>See previews of your pictures</caption>
+      <image type="source" width="1000" height="640">https://raw.githubusercontent.com/ramjiyanidarshan/Navigator/main/docs/icons.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Sort files in a list, and open folders in place</caption>
+      <image type="source" width="1000" height="640">https://raw.githubusercontent.com/ramjiyanidarshan/Navigator/main/docs/list.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#a9d1ff</color>
+    <color type="primary" scheme_preference="dark">#1d3f6e</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">600</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-29">
+      <description>
+        <p>The first version.</p>
+      </description>
+    </release>
+  </releases>
+</component>
