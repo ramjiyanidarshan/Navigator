@@ -1,5 +1,7 @@
 # Navigator
 
+[![Tests](https://github.com/ramjiyanidarshan/Navigator/actions/workflows/tests.yml/badge.svg)](https://github.com/ramjiyanidarshan/Navigator/actions/workflows/tests.yml)
+
 A light file manager for Linux, written in Rust with GTK 4 and libadwaita. It has icon, list and
 column views, tabs, and a live speed graph while files are copied or moved.
 
@@ -90,6 +92,17 @@ tests/run-all.sh
 - The graph covers transfers started in Navigator, not in other apps.
 - Undo does not cover moves between disks.
 - Dragging to and from other apps, ejecting real drives and emptying the Trash have no automated tests yet.
+
+## Contributing
+
+Bug reports, ideas and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start, and
+issues marked [good first issue](https://github.com/ramjiyanidarshan/Navigator/labels/good%20first%20issue)
+are small and explained in detail.
+
+## How it was made
+
+Navigator is directed by Darshan Ramjiyani. Its Rust code, tests and documentation were written largely
+by Claude, an AI assistant. The [tests](tests) check that copying and moving files is safe.
 
 ## License
 

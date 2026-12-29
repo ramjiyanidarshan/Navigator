@@ -1,0 +1,29 @@
+# Builds Navigator and runs the copy safety tests.
+# The interface tests need a full GNOME desktop, so run tests/run-all.sh on your own computer for those.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: fedora:44
+      options: --shm-size=1g # the tests copy to /dev/shm, as a second disk
+    steps:
+      - name: Install what the build needs
+        run: dnf install -y cargo gcc git pkgconf-pkg-config util-linux gtk4-devel libadwaita-devel gnome-desktop4-devel
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The tests check that files without read permission are left alone, which means nothing to root.
+      - name: Make an ordinary user
+        run: useradd --create-home dev && chown -R dev .
+      - name: Build
+        run: runuser -u dev -- env HOME=/home/dev cargo build --locked --all-targets
+      - name: Test
+        run: runuser -u dev -- env HOME=/home/dev cargo test --locked

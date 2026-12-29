@@ -1,0 +1,32 @@
+name: Something is wrong
+description: Navigator crashed, did the wrong thing, or lost a file
+labels: [bug]
+body:
+  - type: checkboxes
+    attributes:
+      label: Were files lost or damaged?
+      description: These reports are looked at first.
+      options:
+        - label: "Yes, a file was lost or damaged"
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Your system
+      placeholder: "Ubuntu 26.10, GNOME 51, Wayland"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Kinds of disk involved
+      description: Only if it is about copying, moving or ejecting.
+      placeholder: "from an internal ext4 disk to an exFAT USB stick"
+  - type: textarea
+    attributes:
+      label: Messages in the terminal
+      description: Run `navigator` in a terminal and do it again. Remove any private file names first.
+      render: text
