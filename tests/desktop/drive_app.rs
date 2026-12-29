@@ -58,6 +58,19 @@ impl Drive {
         }
     }
 
+    /// A busy computer may need longer, so this gives a result up to six seconds to show.
+    async fn until(&self, good: impl Fn() -> bool) {
+        for i in 0..60 {
+            if good() {
+                if i > 0 {
+                    println!("late by {} ms", i * 100);
+                }
+                return;
+            }
+            wait(0.1).await;
+        }
+    }
+
     fn act(&self, name: &str) {
         WidgetExt::activate_action(&self.w, &format!("win.{name}"), None).unwrap();
     }
@@ -127,6 +140,7 @@ impl Drive {
             self.mode(mode);
             w.go(&a);
             wait(0.5).await;
+            self.until(|| self.shown().len() == 4).await;
             self.ok(&format!("{key} shows files"), self.shown().len() == 4, self.shown());
             self.pick(&["two.txt"]);
             wait(0.1).await;

@@ -1,6 +1,6 @@
 // Copyright 2026 Darshan Ramjiyani and Dwaidh Labs
 // SPDX-License-Identifier: Apache-2.0
-// Navigator finds version 1.1.0, installs it by itself, and restarts into it. See the update part of run-all.sh.
+// Navigator finds version 99.0.0, installs it by itself, and restarts into it. See the update part of run-all.sh.
     await wait(300); Main.overview.hide();
     const T = GLib.getenv('SHOT_OUT') + '/..', there = p => GLib.file_test(`${T}/${p}`, GLib.FileTest.EXISTS), read = p => new TextDecoder().decode(GLib.file_get_contents(`${T}/${p}`)[1]);
     const until = async (good, tries = 120) => { for (let i = 0; i < tries && !good(); i++) await wait(250); return good(); }, ok = (name, good) => log(good ? 'PASS' : 'FAIL', name);

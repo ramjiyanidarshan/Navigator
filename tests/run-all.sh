@@ -12,13 +12,13 @@ mouse() {
   bash "$D/run.sh" "$W/mouse" "$D/mouse.js" "'$B/navigator'" > "$W/mouse.txt"
   grep -h 'panicked' "$W/mouse/applog" >> "$W/mouse.txt"
 }
-# A pretend curl offers version 1.1.0: a script that notes how it was started, then runs the real program.
+# A pretend curl offers version 99.0.0: a script that notes how it was started, then runs the real program.
 update() {
   local U="$W/update" sum; mkdir -p "$U/bin" "$U/home/.local/bin"
   cp "$B/navigator" "$U/home/.local/bin/navigator"
-  printf '#!/bin/sh\n[ "$1" = --version ] && { echo navigator 1.1.0; exit; }\necho "$@" > "%s/restarted"\nexec "%s/navigator" "$@"\n' "$U" "$B" > "$U/new"
+  printf '#!/bin/sh\n[ "$1" = --version ] && { echo navigator 99.0.0; exit; }\necho "$@" > "%s/restarted"\nexec "%s/navigator" "$@"\n' "$U" "$B" > "$U/new"
   sum="$(sha256sum "$U/new" | cut -d' ' -f1)"
-  printf '{"tag_name":"v1.1.0","assets":[{"name":"navigator-%s","browser_download_url":"https://github.com/ramjiyanidarshan/Navigator/releases/download/v1.1.0/new","size":%s,"digest":"sha256:%s"}]}' \
+  printf '{"tag_name":"v99.0.0","assets":[{"name":"navigator-%s","browser_download_url":"https://github.com/ramjiyanidarshan/Navigator/releases/download/v99.0.0/new","size":%s,"digest":"sha256:%s"}]}' \
     "$(uname -m)" "$(stat -c %s "$U/new")" "$sum" > "$U/latest"
   cat > "$U/bin/curl" <<C
 #!/bin/sh

@@ -1,8 +1,8 @@
 # Changes
 
-## Not released yet
+## 1.1.1
 
-The first version, written in Rust with GTK 4 and libadwaita:
+The first release, written in Rust with GTK 4 and libadwaita:
 
 - Icon, list and column views, with previews
 - Tabs, and search through sub-folders

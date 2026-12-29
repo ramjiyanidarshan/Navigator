@@ -25,6 +25,17 @@ after its copy is complete.
 
 ## Install
 
+On Ubuntu 26.10, download the `.deb` file from the [latest release](https://github.com/ramjiyanidarshan/Navigator/releases/latest),
+then run this in the folder it is in:
+
+```bash
+sudo apt install ./navigator_*_amd64.deb
+```
+
+It may also work on other recent systems with an Intel or AMD processor. Ubuntu 24.04 is too old.
+
+### Build it yourself
+
 Navigator needs GTK 4.16 and libadwaita 1.6 or newer, and Rust 1.92 or newer to build it.
 On Ubuntu and Debian:
 
