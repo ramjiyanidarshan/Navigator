@@ -1,7 +1,10 @@
 // Copyright 2026 Darshan Ramjiyani and Dwaidh Labs
 // SPDX-License-Identifier: Apache-2.0
+// Pictures of the main menu and the About window. Usage: run.sh WORKDIR tests/about.js path/to/navigator
     await wait(300); Main.overview.hide();
-    const w = await win(/navigator/i); await wait(900); w.activate(global.get_current_time()); w.move_resize_frame(true, 300, 120, 1100, 700); await wait(700);
-    const f = w.get_frame_rect(); mv(f.x + f.width - 22, f.y + 22); await click(); await wait(600); await shot('menu'); await key(Clutter.KEY_Escape);
-    GLib.file_set_contents(`${O}/step`, 'about'); await wait(1800); await shot('about'); log('done');
+    let w = await win(/navigator/i); await wait(1000);
+    for (let i = 0; i < 60 && !(w.get_frame_rect().width > 800 && w.get_compositor_private()?.mapped); i++) { await wait(250); w = await win(/navigator/i); }
+    Main.overview.hide(); await wait(500); w.activate(global.get_current_time()); await wait(1500);
+    const f = w.get_frame_rect(); mv(f.x + f.width - 138, f.y + 22); await click(); await wait(600); await shot('menu');
+    await key(Clutter.KEY_Up); await key(Clutter.KEY_Return); await wait(1500); await shot('about'); log('done');
 }}

@@ -22,7 +22,7 @@ The README says what each file in `src` is for.
 
 | Command | What it checks | What it needs |
 |---|---|---|
-| `cargo test` | Copying and moving never lose files | `~/.cache` and `/dev/shm` on different disks, as is usual |
+| `cargo test` | Copying and moving never lose files, and a bad update is refused | `~/.cache` and `/dev/shm` on different disks, as is usual |
 | `tests/run-all.sh` | That, and the app itself with a real mouse and keyboard | GNOME Shell 51 |
 
 The interface tests run in a hidden desktop with its own home folder, so they do not touch your files.

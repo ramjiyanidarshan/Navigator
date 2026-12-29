@@ -4,6 +4,8 @@
 use crate::engine::{Action, Hooks, Job, human};
 use crate::model::{SortBy, TRASH};
 use crate::transfers::TransferWindow;
+use crate::update::Kind;
+use crate::updater::Updater;
 use crate::views::when;
 use crate::window::{Mode, Window};
 use adw::{prelude::*, subclass::prelude::*};
@@ -27,6 +29,9 @@ pub struct Settings {
     pub folders_first: bool,
     pub width: i32,
     pub height: i32,
+    pub auto_update: bool,
+    /// When GitHub was last asked for a new version, in seconds since 1970.
+    pub checked: i64,
 }
 
 impl Settings {
@@ -46,6 +51,8 @@ impl Settings {
             folders_first: yes("folders_first", true),
             width: size("width", 1000),
             height: size("height", 640),
+            auto_update: yes("auto_update", true),
+            checked: saved["checked"].as_i64().unwrap_or(0),
         }
     }
 
@@ -53,6 +60,7 @@ impl Settings {
         let all = serde_json::json!({
             "view": self.view.key(), "sort": self.sort.key(), "reverse": self.reverse, "hidden": self.hidden,
             "folders_first": self.folders_first, "width": self.width, "height": self.height,
+            "auto_update": self.auto_update, "checked": self.checked,
         });
         let file = Self::file();
         let saved = file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&file, format!("{all:#}\n")));
@@ -74,6 +82,9 @@ mod imp {
         pub transfers: OnceCell<Rc<TransferWindow>>,
         /// Tests use this to slow copies down.
         pub hooks: Cell<fn() -> Hooks>,
+        pub updater: OnceCell<Rc<Updater>>,
+        /// The program and folders to open once this one has closed.
+        pub restart: RefCell<Option<(PathBuf, Vec<PathBuf>)>>,
     }
 
     impl Default for App {
@@ -85,6 +96,8 @@ mod imp {
                 cut: RefCell::default(),
                 transfers: OnceCell::new(),
                 hooks: Cell::new(Hooks::default),
+                updater: OnceCell::new(),
+                restart: RefCell::default(),
             }
         }
     }
@@ -114,6 +127,15 @@ mod imp {
                 }
             });
             self.obj().add_action(&show);
+            let restart = gio::SimpleAction::new("restart", None);
+            let app = self.obj().downgrade();
+            restart.connect_activate(move |_, _| {
+                if let Some(app) = app.upgrade() {
+                    app.restart();
+                }
+            });
+            self.obj().add_action(&restart);
+            self.obj().updater().start(&self.obj());
         }
 
         fn activate(&self) {
@@ -191,6 +213,41 @@ impl App {
 
     pub fn take_undo(&self) -> Option<Vec<(PathBuf, PathBuf)>> {
         self.imp().undo.borrow_mut().pop()
+    }
+
+    pub fn updater(&self) -> Rc<Updater> {
+        self.imp().updater.get_or_init(Rc::default).clone()
+    }
+
+    fn front(&self) -> Option<Window> {
+        self.active_window().and_downcast().or_else(|| self.windows().into_iter().find_map(|w| w.downcast().ok()))
+    }
+
+    /// Says something in the window in front, with a button.
+    pub fn tell(&self, text: &str, button: &str, action: &str) {
+        if let Some(window) = self.front() {
+            window.tell(text, button, action);
+        }
+    }
+
+    /// Closes Navigator and opens the version that was just installed, with the same folders.
+    fn restart(&self) {
+        if !self.jobs().is_empty() {
+            return self.tell("Files are still being copied or moved", "Show", "app.transfers");
+        }
+        let program = match &self.updater().kind {
+            Kind::Own(program) => program.clone(),
+            Kind::Deb => "/usr/bin/navigator".into(),
+            _ => return,
+        };
+        let windows: Vec<Window> = self.windows().into_iter().filter_map(|w| w.downcast().ok()).collect();
+        self.imp().restart.replace(Some((program, windows.iter().map(Window::path).collect())));
+        windows.iter().for_each(|w| w.close());
+        self.quit();
+    }
+
+    pub fn restart_with(&self) -> Option<(PathBuf, Vec<PathBuf>)> {
+        self.imp().restart.take()
     }
 
     pub fn transfers(&self) -> Rc<TransferWindow> {

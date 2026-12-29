@@ -1,7 +1,8 @@
 // Copyright 2026 Darshan Ramjiyani and Dwaidh Labs
 // SPDX-License-Identifier: Apache-2.0
 //! A window laid out like Finder: its tabs, sidebar and actions.
-use crate::app::{APP_ID, App};
+use crate::about;
+use crate::app::App;
 use crate::engine::{describe, free_name, free_space, human};
 use crate::model::{self, Folder, Item, Order, SortBy, TRASH, is_trash};
 use crate::views::{Columns, Pane, View, drop_target, same_disk, when};
@@ -117,6 +118,7 @@ mod imp {
             self.stage.set_vexpand(true);
             self.stage.set_hexpand(true);
             self.stage.add_css_class("content");
+            self.stage.set_overflow(gtk::Overflow::Hidden); // keeps the round corners
             self.empty.set_css_classes(&["dim-label", "title-3"]);
             self.empty.set_can_target(false);
             self.empty.set_visible(false);
@@ -245,6 +247,7 @@ impl Window {
         let window: Self = glib::Object::builder().property("application", app).build();
         window.set_default_size(s.width, s.height);
         window.add_css_class("navigator");
+        glass(&window);
         let own = window.imp();
         own.tab.borrow().imp().mode.set(s.view);
         own.order.by.set(s.sort);
@@ -315,7 +318,7 @@ impl Window {
             }
         });
         let side = gtk::ScrolledWindow::builder().child(&places).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
-        let sidebar = adw::ToolbarView::builder().content(&side).build();
+        let sidebar = adw::ToolbarView::builder().content(&side).css_classes(["side"]).build();
         sidebar.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
 
         let header = adw::HeaderBar::builder().show_title(false).build();
@@ -1360,17 +1363,7 @@ impl Window {
     }
 
     fn about(&self) {
-        let about = adw::AboutDialog::builder()
-            .application_name("Navigator")
-            .application_icon(APP_ID)
-            .version(env!("CARGO_PKG_VERSION"))
-            .developer_name("Dwaidh Labs")
-            .comments("A light file manager with icon, list and column views, tabs, and live transfer graphs.")
-            .developers(["Darshan Ramjiyani"])
-            .copyright("© 2026 Darshan Ramjiyani and Dwaidh Labs")
-            .license_type(gtk::License::Apache20)
-            .build();
-        about.present(Some(self));
+        about::show(&self.app(), self);
     }
 
     fn info(&self) {
@@ -1462,6 +1455,12 @@ impl Window {
         self.parts().toasts.add_toast(toast);
     }
 
+    /// Like `say`, with a button, and it stays until it is closed.
+    pub fn tell(&self, text: &str, button: &str, action: &str) {
+        let toast = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label(button).action_name(action).timeout(0).build();
+        self.parts().toasts.add_toast(toast);
+    }
+
     fn closing(&self) {
         let own = self.imp();
         for id in own.signals.take() {
@@ -1474,6 +1473,24 @@ impl Window {
         }
         self.app().save();
     }
+}
+
+/// Frosts a window, except for people who asked their desktop for high contrast.
+pub fn glass(window: &impl IsA<gtk::Widget>) {
+    let style = adw::StyleManager::default();
+    let look = |window: &gtk::Widget, plain: bool| if plain { window.remove_css_class("glass") } else { window.add_css_class("glass") };
+    look(window.upcast_ref(), style.is_high_contrast());
+    let id = style.connect_high_contrast_notify(clone!(
+        #[weak(rename_to = window)]
+        window.upcast_ref::<gtk::Widget>(),
+        move |style| look(&window, style.is_high_contrast())
+    ));
+    let id = Cell::new(Some(id));
+    window.connect_destroy(move |_| {
+        if let Some(id) = id.take() {
+            adw::StyleManager::default().disconnect(id);
+        }
+    });
 }
 
 pub fn tab_of(page: &adw::TabPage) -> Tab {

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Copyright 2026 Darshan Ramjiyani and Dwaidh Labs
 # SPDX-License-Identifier: Apache-2.0
-# Builds dist/navigator_VERSION_ARCH.deb for Ubuntu and Debian. It installs nothing.
+# Builds the files of a release in dist. It installs nothing.
+#   navigator_VERSION_ARCH.deb   the package for Ubuntu and Debian
+#   navigator-ARCH               the program alone, which copies from install.sh download to update themselves
+#   LICENSES.txt                 the licenses of everything inside
+# Upload all three to a release whose tag is vVERSION. The updater looks for these exact names.
 # Needs the packages in README.md, and dpkg-dev.
 set -euo pipefail
 cd "$(dirname "$0")"; ID=io.github.ramjiyanidarshan.Navigator
@@ -41,7 +45,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Darshan Ramjiyani <280625664+ramjiyanidarshan@users.noreply.github.com>
 Installed-Size: $(du -sk "$R/usr" | cut -f1)
-Depends: $DEPENDS, libgtk-4-1 (>= 4.16), libadwaita-1-0 (>= 1.6)
+Depends: $DEPENDS, curl, libgtk-4-1 (>= 4.16), libadwaita-1-0 (>= 1.6)
 Recommends: gvfs
 Suggests: gnome-sushi
 Section: utils
@@ -56,3 +60,5 @@ Description: light file manager with a live speed graph
 C
 mkdir -p dist
 dpkg-deb --root-owner-group --build "$R" "dist/navigator_${VERSION}_$ARCH.deb"
+install -m755 "$R/usr/bin/navigator" "dist/navigator-$(uname -m)"
+install -m644 "$DOC/copyright" dist/LICENSES.txt

@@ -251,6 +251,7 @@ impl TransferWindow {
         view.add_top_bar(&adw::HeaderBar::new());
         let window = adw::Window::builder().application(app).title("File Transfers").default_width(540).default_height(480);
         let window = window.hide_on_close(true).content(&view).build();
+        crate::window::glass(&window);
         Rc::new_cyclic(|me| TransferWindow { window, cards: RefCell::default(), list, ticking: Cell::new(false), me: me.clone() })
     }
 

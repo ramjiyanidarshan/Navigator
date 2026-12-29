@@ -16,6 +16,8 @@ column views, tabs, and a live speed graph while files are copied or moved.
 - Transfers with a speed graph, time left, pause and cancel
 - Copy and paste that also works with GNOME Files
 - Undo for renames and for moves on the same disk
+- A glass look that follows your accent colour, in light and dark
+- Updates itself from GitHub
 
 Files are copied under a temporary name first, so a cancelled copy or a full disk never
 leaves a half-written file. When moving to another disk, each original is deleted only
@@ -46,7 +48,21 @@ To install it for everyone:
 cargo build --release && sudo PREFIX=/usr/local ./install.sh
 ```
 
-To make a `.deb` package in `dist`, install `dpkg-dev` and run `./package-deb.sh`.
+To make the files of a release in `dist`, including a `.deb` package, install `dpkg-dev` and run `./package-deb.sh`.
+
+## Updates
+
+Once a day, while it is open, Navigator asks GitHub whether there is a new version. It sends nothing about you
+or your files. You can turn this off, or check at any time, in **About Navigator** in the menu. It needs `curl`.
+
+| Installed with | What happens |
+|---|---|
+| `./install.sh` | The new version is installed by itself, and starts when you restart Navigator |
+| The `.deb` package | Navigator tells you, and asks for your password when you choose Update |
+| Anything else | Navigator tells you, and you download it yourself |
+
+A download is installed only if it comes from this repository, matches the checksum GitHub gives for it, and is
+newer. Copies from `install.sh` also start the new program once to see that it runs, and keep the old one if not.
 
 ## Shortcuts
 
@@ -78,8 +94,11 @@ cargo run
 | `src/transfers.rs` | Transfer window and speed graph |
 | `src/window.rs` | Windows, tabs and actions |
 | `src/app.rs` | Settings and what all windows share |
+| `src/about.rs` | The About window |
+| `src/update.rs` | Finds, checks and installs new versions. No interface code |
+| `src/updater.rs` | Decides when to update and what to say |
 
-Run the copy safety tests, which use only temporary folders:
+Run the tests for copying and updating, which use only temporary folders:
 
 ```bash
 cargo test
