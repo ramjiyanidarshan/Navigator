@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Navigator
+Comment=Browse files in icons, lists or columns
+Exec=@BIN@ %U
+Icon=io.github.ramjiyanidarshan.Navigator
+Categories=System;FileTools;FileManager;GTK;
+MimeType=inode/directory;
+Keywords=files;folder;copy;move;
+StartupNotify=true

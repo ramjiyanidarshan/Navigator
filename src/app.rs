@@ -1,0 +1,260 @@
+// Copyright 2026 Darshan Ramjiyani and Dwaidh Labs
+// SPDX-License-Identifier: Apache-2.0
+//! The application: settings, running transfers, and what all windows share.
+use crate::engine::{Action, Hooks, Job, human};
+use crate::model::{SortBy, TRASH};
+use crate::transfers::TransferWindow;
+use crate::views::when;
+use crate::window::{Mode, Window};
+use adw::{prelude::*, subclass::prelude::*};
+use gtk::{gdk, gio, glib};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, mpsc};
+
+pub const APP_ID: &str = "io.github.ramjiyanidarshan.Navigator";
+
+/// What is remembered between runs.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub view: Mode,
+    pub sort: SortBy,
+    pub reverse: bool,
+    pub hidden: bool,
+    pub folders_first: bool,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Settings {
+    fn file() -> PathBuf {
+        glib::user_config_dir().join("navigator/state.json")
+    }
+
+    fn load() -> Self {
+        let saved = fs::read(Self::file()).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(serde_json::Value::Null);
+        let yes = |key: &str, or: bool| saved[key].as_bool().unwrap_or(or);
+        let size = |key: &str, or: i32| saved[key].as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(or);
+        Settings {
+            view: saved["view"].as_str().and_then(Mode::from_key).unwrap_or(Mode::Icons),
+            sort: saved["sort"].as_str().and_then(SortBy::from_key).unwrap_or(SortBy::Name),
+            reverse: yes("reverse", false),
+            hidden: yes("hidden", false),
+            folders_first: yes("folders_first", true),
+            width: size("width", 1000),
+            height: size("height", 640),
+        }
+    }
+
+    fn save(&self) {
+        let all = serde_json::json!({
+            "view": self.view.key(), "sort": self.sort.key(), "reverse": self.reverse, "hidden": self.hidden,
+            "folders_first": self.folders_first, "width": self.width, "height": self.height,
+        });
+        let file = Self::file();
+        let saved = file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&file, format!("{all:#}\n")));
+        if let Err(e) = saved {
+            eprintln!("Could not save the window settings: {e}");
+        }
+    }
+}
+
+mod imp {
+    use super::*;
+
+    pub struct App {
+        pub settings: RefCell<Settings>,
+        pub jobs: RefCell<Vec<Arc<Job>>>,
+        /// Renames that can be taken back: (now, before).
+        pub undo: RefCell<Vec<Vec<(PathBuf, PathBuf)>>>,
+        pub cut: RefCell<HashSet<PathBuf>>,
+        pub transfers: OnceCell<Rc<TransferWindow>>,
+        /// Tests use this to slow copies down.
+        pub hooks: Cell<fn() -> Hooks>,
+    }
+
+    impl Default for App {
+        fn default() -> Self {
+            App {
+                settings: RefCell::new(Settings::load()),
+                jobs: RefCell::default(),
+                undo: RefCell::default(),
+                cut: RefCell::default(),
+                transfers: OnceCell::new(),
+                hooks: Cell::new(Hooks::default),
+            }
+        }
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for App {
+        const NAME: &'static str = "NavigatorApp";
+        type Type = super::App;
+        type ParentType = adw::Application;
+    }
+
+    impl ObjectImpl for App {}
+
+    impl ApplicationImpl for App {
+        fn startup(&self) {
+            self.parent_startup();
+            let css = gtk::CssProvider::new();
+            css.load_from_string(include_str!("style.css"));
+            if let Some(display) = gdk::Display::default() {
+                gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+            }
+            let show = gio::SimpleAction::new("transfers", None);
+            let app = self.obj().downgrade();
+            show.connect_activate(move |_, _| {
+                if let Some(app) = app.upgrade() {
+                    app.transfers().window.present();
+                }
+            });
+            self.obj().add_action(&show);
+        }
+
+        fn activate(&self) {
+            Window::new(&self.obj(), Some(&glib::home_dir()), HashSet::new()).present();
+        }
+
+        fn open(&self, files: &[gio::File], _hint: &str) {
+            for f in files {
+                let path = if f.has_uri_scheme("trash") { PathBuf::from(TRASH) } else { f.path().unwrap_or_else(glib::home_dir) };
+                let window = match path.parent() {
+                    Some(folder) if !f.has_uri_scheme("trash") && !path.is_dir() => Window::new(&self.obj(), Some(folder), HashSet::from([path.clone()])),
+                    _ => Window::new(&self.obj(), Some(&path), HashSet::new()),
+                };
+                window.present();
+            }
+        }
+    }
+
+    impl GtkApplicationImpl for App {}
+    impl AdwApplicationImpl for App {}
+}
+
+glib::wrapper! {
+    pub struct App(ObjectSubclass<imp::App>)
+        @extends adw::Application, gtk::Application, gio::Application,
+        @implements gio::ActionGroup, gio::ActionMap;
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl App {
+    pub fn new() -> Self {
+        glib::set_prgname(Some(APP_ID));
+        glib::set_application_name("Navigator");
+        glib::Object::builder().property("application-id", APP_ID).property("flags", gio::ApplicationFlags::HANDLES_OPEN).build()
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.imp().settings.borrow().clone()
+    }
+
+    pub fn remember(&self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.imp().settings.borrow_mut());
+    }
+
+    pub fn save(&self) {
+        self.settings().save();
+    }
+
+    pub fn jobs(&self) -> Vec<Arc<Job>> {
+        self.imp().jobs.borrow().clone()
+    }
+
+    pub fn cut(&self) -> HashSet<PathBuf> {
+        self.imp().cut.borrow().clone()
+    }
+
+    pub fn set_cut(&self, paths: HashSet<PathBuf>) {
+        self.imp().cut.replace(paths);
+        let cut = self.cut();
+        for tab in self.windows().iter().filter_map(|w| w.downcast_ref::<Window>()).flat_map(Window::all_tabs) {
+            if let Some(view) = tab.view() {
+                view.fade_cut(&cut);
+            }
+        }
+    }
+
+    pub fn remember_undo(&self, moved: Vec<(PathBuf, PathBuf)>) {
+        self.imp().undo.borrow_mut().push(moved);
+    }
+
+    pub fn take_undo(&self) -> Option<Vec<(PathBuf, PathBuf)>> {
+        self.imp().undo.borrow_mut().pop()
+    }
+
+    pub fn transfers(&self) -> Rc<TransferWindow> {
+        self.imp().transfers.get_or_init(|| TransferWindow::new(self)).clone()
+    }
+
+    pub fn transfer(&self, paths: Vec<PathBuf>, folder: &Path, moving: bool, finished: impl FnOnce(&Arc<Job>) + 'static) -> Arc<Job> {
+        let hold = self.hold(); // keep working even if every window is closed
+        let job = Job::with_hooks(paths, folder.to_owned(), moving, Box::new(ask), self.imp().hooks.get()());
+        self.imp().jobs.borrow_mut().push(job.clone());
+        let app = self.clone();
+        self.transfers().add(
+            &job,
+            Box::new(move |job| {
+                app.imp().jobs.borrow_mut().retain(|j| !Arc::ptr_eq(j, job));
+                finished(job);
+                drop(hold);
+            }),
+        );
+        job.start();
+        job
+    }
+}
+
+/// Runs in the copying thread: shows a question and waits for the answer.
+fn ask(src: &Path, dst: &Path) -> (Action, bool) {
+    let (answer, answered) = mpsc::channel();
+    let (src, dst) = (src.to_owned(), dst.to_owned());
+    glib::idle_add_once(move || question(&src, &dst, answer));
+    // No answer at all, because the app is closing, leaves both files alone.
+    answered.recv().unwrap_or((Action::Skip, false))
+}
+
+fn question(src: &Path, dst: &Path, answer: mpsc::Sender<(Action, bool)>) {
+    let Some(app) = gio::Application::default().and_downcast::<App>() else { return };
+    let window = app.transfers().window.clone();
+    window.present();
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let dialog = adw::AlertDialog::new(Some(&format!("“{}” already exists", name(dst))), None);
+    dialog.set_close_response("skip");
+    dialog.set_default_response(Some("keep"));
+    let about = |p: &Path| {
+        let info = fs::symlink_metadata(p).ok()?;
+        Some(format!("{}, {}", human(info.len() as f64), when(std::os::unix::fs::MetadataExt::mtime(&info))))
+    };
+    if let (Some(old), Some(new)) = (about(dst), about(src)) {
+        dialog.set_body(&format!("In “{}”: {old}\nReplacing with: {new}", dst.parent().map(name).unwrap_or_default()));
+    }
+    dialog.add_responses(&[("cancel", "Cancel All"), ("skip", "Skip"), ("keep", "Keep Both")]);
+    if src.is_dir() == dst.is_dir() {
+        dialog.add_response("replace", "Replace");
+        dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+    }
+    let again = gtk::CheckButton::with_label("Do this for all");
+    dialog.set_extra_child(Some(&again));
+    // Only the first answer counts: the copying thread reads one and stops listening.
+    dialog.connect_response(None, move |_, response| {
+        let action = match response {
+            "cancel" => Action::Cancel,
+            "keep" => Action::Keep,
+            "replace" => Action::Replace,
+            _ => Action::Skip,
+        };
+        let _ = answer.send((action, again.is_active()));
+    });
+    dialog.present(Some(&window));
+}

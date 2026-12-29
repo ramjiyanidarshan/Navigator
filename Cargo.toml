@@ -1,0 +1,28 @@
+[package]
+name = "navigator"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.92"
+description = "A light file manager for Linux"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
+async-channel = "2"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_16"] }
+libc = "0.2"
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Helpers for the interface tests, which run in a hidden desktop. See tests/run-all.sh.
+[[example]]
+name = "drive_app"
+path = "tests/desktop/drive_app.rs"
+
+[[example]]
+name = "minibus"
+path = "tests/desktop/minibus.rs"

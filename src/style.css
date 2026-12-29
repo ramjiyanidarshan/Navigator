@@ -1,0 +1,37 @@
+/* Copyright 2026 Darshan Ramjiyani and Dwaidh Labs. SPDX-License-Identifier: Apache-2.0 */
+.navigator .sidebar-row { min-height: 28px; padding: 0 8px; margin: 0 8px 1px; border-radius: 6px; }
+.navigator .sidebar-row:selected { background: color-mix(in srgb, currentColor 14%, transparent); }
+.navigator .sidebar-row image.place { color: @accent_color; }
+.navigator .sidebar-title { font-size: 0.8em; font-weight: 700; opacity: 0.5; padding: 12px 16px 4px; }
+.navigator .sidebar-list { background: none; }
+.navigator .title { font-weight: 800; font-size: 1.08em; }
+.navigator .viewswitch > button { min-width: 34px; padding: 4px 6px; }
+.navigator gridview.icons { padding: 14px; background: none; }
+.navigator gridview.icons > child { background: none; padding: 5px; }
+.navigator .tile > image { padding: 6px; border-radius: 9px; }
+.navigator .tile > .name { padding: 1px 6px; border-radius: 5px; }
+.navigator gridview > child:selected .tile > image { background: color-mix(in srgb, currentColor 14%, transparent); }
+.navigator gridview > child:selected .tile > .name { background: @accent_bg_color; color: @accent_fg_color; }
+.navigator columnview.files, .navigator listview.column { background: none; }
+.navigator columnview.files > listview { padding: 5px 8px; }
+.navigator columnview.files > listview > row { border-radius: 6px; min-height: 26px; }
+.navigator columnview.files > listview > row > cell { padding: 1px 8px; }
+.navigator columnview.files > header > button { min-height: 24px; padding: 0 12px; }
+.navigator columnview.files > header { border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.navigator .info { opacity: 0.6; font-size: 0.93em; }
+.navigator row:selected .info { opacity: 0.9; }
+.navigator columnview.files > listview > row:selected, .navigator listview.column > row:selected { background: @accent_bg_color; color: @accent_fg_color; }
+.navigator columnview.files > listview > row:selected:backdrop, .navigator listview.column > row:selected:backdrop { background: color-mix(in srgb, @view_fg_color 16%, transparent); color: @view_fg_color; }
+.navigator listview.column { padding: 6px; }
+.navigator listview.column > row { border-radius: 6px; min-height: 26px; padding: 0 6px; }
+.navigator .columnpane { border-right: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.navigator .more { opacity: 0.5; }
+.navigator .preview { padding: 18px; }
+.navigator .bottombar { padding: 3px 10px; font-size: 0.88em; border-top: 1px solid color-mix(in srgb, currentColor 9%, transparent); }
+.navigator .crumb { padding: 1px 5px; min-height: 20px; font-weight: 400; }
+.navigator .content { background: @view_bg_color; }
+.transfer { padding: 12px 14px; }
+.transfer .share { font-size: 1.25em; font-weight: 700; }
+.transfer .graph { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 6px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.transfer .speed { padding: 6px 9px; font-size: 0.9em; }
+.transfer .details { opacity: 0.8; font-size: 0.93em; }
