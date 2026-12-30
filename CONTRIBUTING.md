@@ -34,8 +34,11 @@ GitHub runs only `cargo test`, so say in your pull request whether you could run
 
 - A file is written under a temporary name, and takes its real name only once it is complete.
 - When replacing, the old file stays until the new one is complete.
+- When moving to a cloud drive, the original is kept: the upload happens later and may fail.
+- Nothing in an archive may be written outside the new folder it is unpacked in, and nothing is replaced.
+- When copying from Google Drive through GNOME, a file that does not arrive completely is not kept, and nothing is replaced.
 - When moving to another disk, the original is deleted only after its copy is safely on that disk.
-- Every change here comes with a test in `tests/engine.rs`.
+- Every change here comes with a test in `tests/engine.rs`, in `tests/extract.rs` for archives or in `tests/fetch.rs` for Google Drive through GNOME.
 
 ## Style
 

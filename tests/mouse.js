@@ -23,7 +23,7 @@
     await drag(tile(2), tile(1), Clutter.KEY_Control_L); await ok('dragging with Ctrl copies', () => there('letter.txt') && there('Notes/letter.txt'));
     await drag(tile(2), tile(0)); await ok('dragging moves', () => !there('letter.txt') && there('Album/letter.txt'));
     await key(Clutter.KEY_Control_L, Clutter.KEY_z); await wait(800); await ok('undo puts it back', () => there('letter.txt') && !there('Album/letter.txt'));
-    at(70, 158); await click(); await wait(700); await ok('the sidebar opens a place', () => w.get_title() === 'Computer');
+    at(70, 218); await click(); await wait(700); await ok('the sidebar opens a place', () => w.get_title() === 'Computer');
     at(70, 98); await click(); await wait(700); await ok('the sidebar goes Home', () => w.get_title() === 'Home');
     at(...tile(0)); await click(); await click(); await wait(700); await ok('a double click opens a folder', () => w.get_title() === 'Album');
     await key(Clutter.KEY_BackSpace); await wait(500); await ok('Backspace goes up', () => w.get_title() === 'Home');

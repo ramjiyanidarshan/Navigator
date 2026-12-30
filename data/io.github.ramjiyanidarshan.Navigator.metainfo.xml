@@ -15,6 +15,9 @@
       <li>Icon, list and column views, with previews of images</li>
       <li>Tabs, and search through sub-folders</li>
       <li>Copies and moves with a speed graph, time left, pause and cancel</li>
+      <li>Extracts zip, tar, 7z and rar files, also with a password</li>
+      <li>Opens a terminal in any folder</li>
+      <li>Shows Google Drive, Dropbox, iCloud Drive and OneDrive as folders, using rclone</li>
       <li>Copy and paste that also works with GNOME Files</li>
       <li>Undo for renames and for moves on the same disk</li>
     </ul>

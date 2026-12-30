@@ -1,7 +1,8 @@
 // Copyright 2026 Darshan Ramjiyani and Dwaidh Labs
 // SPDX-License-Identifier: Apache-2.0
 //! The application: settings, running transfers, and what all windows share.
-use crate::engine::{Action, Hooks, Job, human};
+use crate::engine::{Action, Hooks, Job, human, is_archive};
+use crate::gdrive;
 use crate::model::{SortBy, TRASH};
 use crate::transfers::TransferWindow;
 use crate::update::Kind;
@@ -150,6 +151,10 @@ mod imp {
                     _ => Window::new(&self.obj(), Some(&path), HashSet::new()),
                 };
                 window.present();
+                // Opened from another app, such as a browser's list of downloads.
+                if !path.is_dir() && path.file_name().is_some_and(|n| is_archive(&n.to_string_lossy())) {
+                    window.extract(vec![path.clone()], path.parent().unwrap_or(&path));
+                }
             }
         }
     }
@@ -255,8 +260,26 @@ impl App {
     }
 
     pub fn transfer(&self, paths: Vec<PathBuf>, folder: &Path, moving: bool, finished: impl FnOnce(&Arc<Job>) + 'static) -> Arc<Job> {
+        self.run(Job::with_hooks(paths, folder.to_owned(), moving, Box::new(ask), self.imp().hooks.get()()), finished)
+    }
+
+    /// Copies from a Google Drive that GNOME connects.
+    pub fn fetch(&self, paths: Vec<PathBuf>, folder: &Path) -> Arc<Job> {
+        self.run(Job::fetch(paths, folder.to_owned(), Box::new(gdrive::Drive), self.imp().hooks.get()()), |_| ())
+    }
+
+    /// Unpacks archives into `folder`.
+    pub fn extract(&self, archives: Vec<PathBuf>, folder: &Path, finished: impl FnOnce(&Arc<Job>) + 'static) -> Arc<Job> {
+        self.run(Job::extract(archives, folder.to_owned(), Box::new(ask_password), self.imp().hooks.get()()), finished)
+    }
+
+    /// Shows added, removed and connected cloud drives in every window.
+    pub fn cloud_changed(&self) {
+        self.windows().into_iter().filter_map(|w| w.downcast::<Window>().ok()).for_each(|w| w.refill_places());
+    }
+
+    fn run(&self, job: Arc<Job>, finished: impl FnOnce(&Arc<Job>) + 'static) -> Arc<Job> {
         let hold = self.hold(); // keep working even if every window is closed
-        let job = Job::with_hooks(paths, folder.to_owned(), moving, Box::new(ask), self.imp().hooks.get()());
         self.imp().jobs.borrow_mut().push(job.clone());
         let app = self.clone();
         self.transfers().add(
@@ -270,6 +293,40 @@ impl App {
         job.start();
         job
     }
+}
+
+/// Runs in the unpacking thread: asks for a password and waits for it.
+fn ask_password(archive: &Path, again: bool) -> Option<String> {
+    let (answer, answered) = mpsc::channel();
+    let name = archive.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    glib::idle_add_once(move || {
+        let Some(app) = gio::Application::default().and_downcast::<App>() else { return };
+        let window = app.transfers().window.clone();
+        window.present();
+        let body = if again { "That password did not work. Try again." } else { "It is needed to extract the files." };
+        let dialog = adw::AlertDialog::new(Some(&format!("Password for “{name}”")), Some(body));
+        let entry = gtk::PasswordEntry::builder().show_peek_icon(true).activates_default(true).build();
+        dialog.set_extra_child(Some(&entry));
+        dialog.add_responses(&[("cancel", "Cancel"), ("ok", "Extract")]);
+        dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+        dialog.set_response_enabled("ok", false);
+        dialog.set_default_response(Some("ok"));
+        dialog.set_close_response("cancel");
+        let weak = dialog.downgrade();
+        entry.connect_changed(move |entry| {
+            if let Some(dialog) = weak.upgrade() {
+                dialog.set_response_enabled("ok", !entry.text().is_empty());
+            }
+        });
+        let field = entry.downgrade();
+        dialog.connect_response(None, move |_, response| {
+            let word = field.upgrade().filter(|_| response == "ok").map(|e| e.text().to_string());
+            let _ = answer.send(word);
+        });
+        dialog.present(Some(&window));
+        entry.grab_focus();
+    });
+    answered.recv().ok().flatten()
 }
 
 /// Runs in the copying thread: shows a question and waits for the answer.

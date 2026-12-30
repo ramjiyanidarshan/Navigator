@@ -217,6 +217,18 @@ fn disk_error_midway_keeps_original() {
     assert_eq!(count(&d.b), 0);
 }
 
+/// A cloud drive takes files at once and uploads them later, so a move there must not delete anything.
+#[test]
+fn moving_to_a_cloud_drive_keeps_the_originals() {
+    let d = Disks::new();
+    let before = tree(&d.src);
+    let job = Job::with_hooks(vec![d.src.clone()], d.b.clone(), true, say(Action::Cancel, false), Hooks { later: |_| true, ..Hooks::default() });
+    let p = d.finish(&job);
+    assert_eq!((p.state, p.kept, p.moved.len()), (State::Done, true, 0), "{:?}", p.errors);
+    assert_eq!(tree(&d.src), before);
+    assert_eq!(tree(&d.b.join(d.src.file_name().unwrap())), before);
+}
+
 #[test]
 fn source_changed_while_moving() {
     let d = Disks::new();

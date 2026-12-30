@@ -3,8 +3,12 @@
 //! A window laid out like Finder: its tabs, sidebar and actions.
 use crate::about;
 use crate::app::App;
-use crate::engine::{describe, free_name, free_space, human};
+use crate::cloud::{self, Cloud};
+use crate::connect;
+use crate::engine::{describe, is_archive, free_name, free_space, human};
+use crate::gdrive;
 use crate::model::{self, Folder, Item, Order, SortBy, TRASH, is_trash};
+use crate::terminal;
 use crate::views::{Columns, Pane, View, drop_target, same_disk, when};
 use adw::{prelude::*, subclass::prelude::*};
 use gtk::glib::clone;
@@ -51,6 +55,9 @@ fn label_for(path: &Path) -> String {
     if path == glib::home_dir() {
         return "Home".into();
     }
+    if let Some(root) = gdrive::root(path) {
+        return if root == path { "Google Drive".into() } else { gdrive::title(&path.file_name().unwrap_or_default().to_string_lossy()) };
+    }
     path.file_name().map_or("Computer".into(), |n| n.to_string_lossy().into_owned())
 }
 
@@ -85,6 +92,8 @@ pub struct Place {
     row: gtk::ListBoxRow,
     path: Option<PathBuf>,
     volume: Option<gio::Volume>,
+    /// The name of a cloud drive.
+    cloud: Option<String>,
 }
 
 mod imp {
@@ -347,9 +356,10 @@ impl Window {
             buttons.push(b);
         }
         let menu = menu_of(&[
-            &[("New Tab", "win.new-tab"), ("New Window", "win.new-window"), ("New Folder", "win.new-folder")],
+            &[("New Tab", "win.new-tab"), ("New Window", "win.new-window"), ("New Folder", "win.new-folder"), ("Open in Terminal", "win.terminal")],
             &[("Sort by Name", "win.sort::name"), ("Sort by Date", "win.sort::date"), ("Sort by Size", "win.sort::size"), ("Sort by Kind", "win.sort::kind"), ("Reverse Order", "win.reverse")],
             &[("Folders First", "win.folders-first"), ("Show Hidden Files", "win.hidden"), ("File Transfers", "app.transfers")],
+            &[("Add Cloud Drive…", "win.cloud-add")],
             &[("About Navigator", "win.about")],
         ]);
         header.pack_end(&gtk::MenuButton::builder().icon_name("open-menu-symbolic").menu_model(&menu).tooltip_text("Menu").build());
@@ -404,10 +414,18 @@ impl Window {
             self,
             move |_, row| {
                 let place = window.imp().places.borrow().iter().find(|p| p.row == *row).cloned();
-                match place.map(|p| (p.path, p.volume)) {
-                    Some((Some(path), _)) => window.go(&path),
-                    Some((None, Some(volume))) => window.mount(&volume),
-                    _ => (),
+                match place.map(|p| (p.path, p.volume, p.cloud)) {
+                    Some((Some(path), ..)) => window.go(&path),
+                    Some((None, Some(volume), _)) => window.mount(&volume),
+                    Some((None, None, Some(name))) => {
+                        window.mark_place();
+                        window.connect_cloud(name);
+                    }
+                    Some(_) => {
+                        window.mark_place();
+                        connect::add(&window);
+                    }
+                    None => (),
                 }
             }
         ));
@@ -525,6 +543,7 @@ impl Window {
                 self.place("Favourites", &name, "folder-symbolic", Some(&path), None, None);
             }
         }
+        self.fill_cloud();
         self.place("Locations", "Computer", "drive-harddisk-symbolic", Some(Path::new("/")), None, None);
         let mut seen = HashSet::new();
         for volume in self.imp().volumes.volumes() {
@@ -533,13 +552,90 @@ impl Window {
             self.place("Locations", &volume.name(), "drive-removable-media-symbolic", path.as_deref(), mount, Some(volume));
             seen.extend(path);
         }
+        let clouds = cloud::root();
         for mount in self.imp().volumes.mounts() {
-            if let Some(path) = mount.root().path().filter(|p| !seen.contains(p) && !mount.is_shadowed()) {
+            if let Some(path) = mount.root().path().filter(|p| !seen.contains(p) && !p.starts_with(&clouds) && !mount.is_shadowed()) {
                 self.place("Locations", &mount.name(), "folder-remote-symbolic", Some(&path), Some(mount), None);
             }
         }
         self.place("Locations", "Trash", "user-trash-symbolic", Some(Path::new(TRASH)), None, None);
         self.mark_place();
+    }
+
+    fn fill_cloud(&self) {
+        let cloud = Cloud::new();
+        for name in cloud.list() {
+            let on = cloud.connected(&name);
+            self.place("Cloud", &name, "folder-remote-symbolic", on.then(|| cloud.folder(&name)).as_deref(), None, None);
+            let mut places = self.imp().places.borrow_mut();
+            let place = places.last_mut().expect("just added");
+            place.cloud = Some(name.clone());
+            let line = place.row.child().and_downcast::<gtk::Box>().expect("made by place");
+            if !on {
+                line.first_child().inspect(|icon| icon.set_opacity(0.45));
+                place.row.set_tooltip_text(Some("Not connected. Click to connect"));
+            }
+            let menu = menu_of(&[&[("Sign In Again…", &format!("win.cloud-again::{name}")), ("Remove…", &format!("win.cloud-remove::{name}"))]]);
+            let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").menu_model(&menu).css_classes(["flat", "circular"]);
+            line.append(&more.tooltip_text(format!("Options for {name}")).valign(gtk::Align::Center).build());
+        }
+        self.place("Cloud", "Add Cloud Drive…", "list-add-symbolic", None, None, None);
+    }
+
+    pub fn refill_places(&self) {
+        self.fill_places();
+    }
+
+    /// Connects a cloud drive that is off, then opens it.
+    fn connect_cloud(&self, name: String) {
+        self.say(&format!("Connecting to {name}…"));
+        glib::spawn_future_local(clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let drive = name.clone();
+                let done = gio::spawn_blocking(move || Cloud::new().connect(&drive)).await.unwrap_or_else(|_| Err("This drive did not connect".into()));
+                window.app().cloud_changed();
+                match done {
+                    Ok(()) => window.go(&Cloud::new().folder(&name)),
+                    Err(e) => window.say(&e),
+                }
+            }
+        ));
+    }
+
+    fn remove_cloud(&self, name: String) {
+        let waiting = Cloud::new().waiting(&name);
+        let mut body = "Your files stay in the cloud. The sign-in and the copies kept on this computer are deleted.".to_owned();
+        if waiting > 0 {
+            body = format!("{waiting} file{} not uploaded yet and would be lost. Wait for the upload before you remove this drive.", if waiting == 1 { " is" } else { "s are" });
+        }
+        let dialog = adw::AlertDialog::new(Some(&format!("Remove “{name}”?")), Some(&body));
+        dialog.add_responses(&[("cancel", "Cancel"), ("remove", if waiting > 0 { "Remove and Lose Them" } else { "Remove" })]);
+        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(
+            Some("remove"),
+            clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_, _| {
+                    let name = name.clone();
+                    let folder = Cloud::new().folder(&name);
+                    if window.app().windows().into_iter().filter_map(|w| w.downcast::<Window>().ok()).any(|w| !w.leave_drive(Some(&folder))) {
+                        return;
+                    }
+                    glib::spawn_future_local(async move {
+                        let drive = name.clone();
+                        let done = gio::spawn_blocking(move || Cloud::new().remove(&drive)).await.unwrap_or_else(|_| Err("This drive was not removed".into()));
+                        window.app().cloud_changed();
+                        window.say(&done.map_or_else(|e| e, |()| format!("“{name}” was removed")));
+                    });
+                }
+            ),
+        );
+        dialog.present(Some(self));
     }
 
     fn place(&self, section: &str, name: &str, icon: &str, path: Option<&Path>, mount: Option<gio::Mount>, volume: Option<gio::Volume>) {
@@ -561,7 +657,7 @@ impl Window {
             let path = path.to_owned();
             row.add_controller(drop_target(&self.downgrade(), move || Some(path.clone())));
         }
-        self.imp().places.borrow_mut().push(Place { row: row.clone(), path: path.map(Path::to_owned), volume });
+        self.imp().places.borrow_mut().push(Place { row: row.clone(), path: path.map(Path::to_owned), volume, cloud: None });
         self.parts().places.append(&row);
     }
 
@@ -816,7 +912,8 @@ impl Window {
         }
         let home = glib::home_dir();
         let mut parts: Vec<_> = if is_trash(&path) { vec![path.as_path()] } else { path.ancestors().collect() };
-        if let Some(at) = parts.iter().position(|p| *p == home) {
+        let top = gdrive::root(&path).unwrap_or(&home);
+        if let Some(at) = parts.iter().position(|p| *p == top) {
             parts.truncate(at + 1);
         }
         for (i, part) in parts.into_iter().rev().enumerate() {
@@ -995,6 +1092,10 @@ impl Window {
                 view.pane().selection.select_all();
             }
         });
+        add("extract", &[], Self::extract_here);
+        add("extract-to", &[], Self::extract_to);
+        add("terminal", &["F4"], Self::open_terminal);
+        add("cloud-add", &[], connect::add);
         add("undo", &["<Control>z"], Self::undo);
         add("copy-path", &[], |w| {
             let paths = w.chosen_paths();
@@ -1017,6 +1118,19 @@ impl Window {
         add("view-list", &["<Control>2"], |w| w.parts().buttons[1].set_active(true));
         add("view-columns", &["<Control>3"], |w| w.parts().buttons[2].set_active(true));
 
+        for (action, run) in [("cloud-again", (|w, name| connect::again(w, &name)) as fn(&Window, String)), ("cloud-remove", Self::remove_cloud)] {
+            let action = gio::SimpleAction::new(action, Some(glib::VariantTy::STRING));
+            action.connect_activate(clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_, name| {
+                    if let Some(name) = name.and_then(|v| v.str()) {
+                        run(&window, name.to_owned());
+                    }
+                }
+            ));
+            self.add_action(&action);
+        }
         let order = &self.imp().order;
         let sort = gio::SimpleAction::new_stateful("sort", Some(glib::VariantTy::STRING), &order.by.get().key().to_variant());
         sort.connect_activate(clone!(
@@ -1088,7 +1202,9 @@ impl Window {
 
     pub fn open_item(&self, item: &Item, from_column: bool) {
         let Some(path) = &item.path else { return };
-        if !item.is_dir {
+        if !item.is_dir && is_archive(&item.name) {
+            self.extract(vec![path.clone()], path.parent().unwrap_or(path));
+        } else if !item.is_dir {
             self.launch(path, false);
         } else if !from_column {
             self.go(path);
@@ -1096,6 +1212,35 @@ impl Window {
     }
 
     fn launch(&self, path: &Path, ask: bool) {
+        if !ask && gdrive::is(path) {
+            let path = path.to_owned();
+            glib::spawn_future_local(clone!(
+                #[weak(rename_to = window)]
+                self,
+                async move {
+                    let file = path.clone();
+                    // Google's own documents open in the browser.
+                    match gio::spawn_blocking(move || gdrive::page(&file)).await.ok().flatten() {
+                        Some(page) => gtk::UriLauncher::new(&page).launch(Some(&window), gio::Cancellable::NONE, |_| ()),
+                        None => window.launch_file(&path, false),
+                    }
+                }
+            ));
+            return;
+        }
+        self.launch_file(path, ask);
+    }
+
+    /// Whether this is a place that Navigator only reads. If so, the user is told.
+    fn read_only(&self, path: &Path) -> bool {
+        let only = gdrive::is(path);
+        if only {
+            self.say(gdrive::READ_ONLY);
+        }
+        only
+    }
+
+    fn launch_file(&self, path: &Path, ask: bool) {
         let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
         launcher.set_always_ask(ask);
         launcher.launch(
@@ -1110,6 +1255,76 @@ impl Window {
                 }
             ),
         );
+    }
+
+    fn archives(&self) -> Vec<PathBuf> {
+        self.selected().iter().filter(|i| !i.is_dir && is_archive(&i.name)).filter_map(|i| i.path.clone()).collect()
+    }
+
+    /// Unpacks archives, then selects what came out if its folder is still in front.
+    pub fn extract(&self, archives: Vec<PathBuf>, folder: &Path) {
+        if archives.is_empty() || self.read_only(folder) {
+            return;
+        }
+        let (window, folder) = (self.downgrade(), folder.to_owned());
+        self.app().extract(archives, &folder.clone(), move |job| {
+            let made = job.progress().made;
+            let Some(window) = window.upgrade().filter(|w| w.is_visible() && !made.is_empty()) else { return };
+            let names: Vec<_> = made.iter().map(|p| label_for(p)).collect();
+            window.say(&match names.as_slice() {
+                [one] => format!("Extracted “{one}”"),
+                many => format!("Extracted {} items", many.len()),
+            });
+            if window.path() == folder && !window.parts().searchbar.is_search_mode() {
+                window.want(made.into_iter().collect());
+                window.show_folder(&folder, false);
+            }
+        });
+    }
+
+    fn extract_here(&self) {
+        let archives = self.archives();
+        if let Some(folder) = archives.first().and_then(|a| a.parent()).map(Path::to_owned) {
+            self.extract(archives, &folder);
+        }
+    }
+
+    fn extract_to(&self) {
+        let archives = self.archives();
+        if archives.is_empty() {
+            return;
+        }
+        let dialog = gtk::FileDialog::builder().title("Extract To").accept_label("Extract").initial_folder(&gio::File::for_path(self.path())).build();
+        dialog.select_folder(
+            Some(self),
+            gio::Cancellable::NONE,
+            clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |chosen| {
+                    if let Some(folder) = chosen.ok().and_then(|f| f.path()) {
+                        window.extract(archives, &folder);
+                    }
+                }
+            ),
+        );
+    }
+
+    /// In the selected folder, or else in the one that is open.
+    fn open_terminal(&self) {
+        let chosen = self.selected();
+        let folder = match chosen.as_slice() {
+            [one] if one.is_dir => one.path.clone(),
+            [one] => one.path.as_ref().and_then(|p| p.parent()).map(Path::to_owned),
+            _ => None,
+        };
+        let folder = folder.unwrap_or_else(|| self.path());
+        if is_trash(&folder) {
+            return self.say("The Trash cannot be opened in a terminal");
+        }
+        if let Err(e) = terminal::open(&WidgetExt::display(self), &folder) {
+            self.say(&e);
+        }
     }
 
     fn open_with(&self) {
@@ -1207,6 +1422,19 @@ impl Window {
             self.say("These files are not on this computer");
             return;
         }
+        if self.read_only(folder) {
+            return;
+        }
+        if paths.iter().any(|p| gdrive::is(p)) {
+            if !paths.iter().all(|p| gdrive::is(p)) {
+                return self.say("Copy the files from Google Drive separately");
+            }
+            if moving {
+                self.say("The files are copied, and also stay on Google Drive");
+            }
+            self.app().fetch(paths, folder);
+            return;
+        }
         let (app, window) = (self.app(), self.downgrade());
         self.app().transfer(paths, folder, moving, move |job| {
             let moved = job.progress().moved;
@@ -1221,6 +1449,9 @@ impl Window {
     }
 
     fn trash(&self) {
+        if self.read_only(&self.path()) {
+            return;
+        }
         let chosen: Vec<_> = self.selected().into_iter().filter(|i| i.path.is_some()).collect();
         let mut done = 0;
         for item in &chosen {
@@ -1326,6 +1557,9 @@ impl Window {
         let chosen = self.selected();
         let [item] = chosen.as_slice() else { return };
         let Some(path) = item.path.clone() else { return };
+        if self.read_only(&path) {
+            return;
+        }
         let window = self.downgrade();
         self.ask_name(&format!("Rename “{}”", item.name), &item.name, "Rename", !item.is_dir, move |name| {
             let (Some(window), new) = (window.upgrade(), path.with_file_name(name)) else { return };
@@ -1347,7 +1581,7 @@ impl Window {
 
     fn new_folder(&self) {
         let folder = self.path();
-        if is_trash(&folder) {
+        if is_trash(&folder) || self.read_only(&folder) {
             return;
         }
         let name = free_name(&folder.join("New Folder"), false);
@@ -1408,15 +1642,19 @@ impl Window {
         let mut about = vec![];
         if one {
             open.extend([("Open With…", "win.open-with"), ("Quick Look", "win.preview")]);
+            if chosen[0].is_dir {
+                open.push(("Open in Terminal", "win.terminal"));
+            }
             about.extend([("Rename…", "win.rename"), ("Get Info", "win.info")]);
         }
         about.push(("Copy Path", "win.copy-path"));
+        let unpack: &[_] = if self.archives().is_empty() { &[] } else { &[("Extract Here", "win.extract"), ("Extract To…", "win.extract-to")] };
         let edit = [("Cut", "win.cut"), ("Copy", "win.copy"), ("Paste", "win.paste"), ("Duplicate", "win.duplicate")];
         let menu = match (trash, on_item) {
             (true, false) => return,
             (true, true) => menu_of(&[&[("Restore", "win.restore")]]),
-            (false, true) => menu_of(&[&open, &edit, &about, &[("Move to Trash", "win.trash")]]),
-            (false, false) => menu_of(&[&[("New Folder", "win.new-folder"), ("Paste", "win.paste")], &[("Select All", "win.select-all"), ("Copy Path", "win.copy-path")]]),
+            (false, true) => menu_of(&[&open, unpack, &edit, &about, &[("Move to Trash", "win.trash")]]),
+            (false, false) => menu_of(&[&[("New Folder", "win.new-folder"), ("Paste", "win.paste")], &[("Open in Terminal", "win.terminal")], &[("Select All", "win.select-all"), ("Copy Path", "win.copy-path")]]),
         };
         self.drop_popover();
         let tabs = &self.parts().tabs;
@@ -1431,7 +1669,13 @@ impl Window {
             self,
             move |_| window.focus_files()
         ));
-        popover.popup();
+        // GTK adds the lines between sections a moment later. Shown before that, the menu is too short for its last items.
+        let weak = popover.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(popover) = weak.upgrade().filter(|p| p.parent().is_some()) {
+                popover.popup();
+            }
+        });
         self.imp().popover.replace(Some(popover));
     }
 

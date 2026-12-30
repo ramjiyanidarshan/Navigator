@@ -32,7 +32,11 @@ impl Picture {
         self.clear();
         let mime = &item.kind().mime;
         let can = !item.is_dir && ["image/", "video/", "application/pdf"].iter().any(|m| mime.starts_with(m));
-        if let Some(path) = item.path.clone().filter(|_| can) {
+        // A preview needs the whole file, which would download every picture in a cloud folder.
+        // Photos are there to be seen, so those on screen do get one.
+        let photos = crate::cloud::root().join(crate::cloud::SERVICES[4].name);
+        let far = |p: &std::path::Path| crate::gdrive::is(p) || p.starts_with(crate::cloud::root()) && !(p.starts_with(&photos) && mime.starts_with("image/"));
+        if let Some(path) = item.path.clone().filter(|p| can && !far(p)) {
             let key = (path, item.mtime);
             self.wants.replace(Some(key.clone()));
             if let Some(ready) = THUMBS.with_borrow_mut(|t| t.get(key, item, self)) {

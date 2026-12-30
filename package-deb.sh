@@ -45,9 +45,9 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Darshan Ramjiyani <280625664+ramjiyanidarshan@users.noreply.github.com>
 Installed-Size: $(du -sk "$R/usr" | cut -f1)
-Depends: $DEPENDS, curl, libgtk-4-1 (>= 4.16), libadwaita-1-0 (>= 1.6)
+Depends: $DEPENDS, curl, libarchive13t64 | libarchive13, libgtk-4-1 (>= 4.16), libadwaita-1-0 (>= 1.6)
 Recommends: gvfs
-Suggests: gnome-sushi
+Suggests: gnome-sushi, rclone, fuse3
 Section: utils
 Priority: optional
 Homepage: https://github.com/ramjiyanidarshan/Navigator

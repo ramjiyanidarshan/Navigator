@@ -282,6 +282,57 @@ impl Drive {
         self.end();
     }
 
+    /// Archives are unpacked here, not in another app.
+    async fn archives(&self) {
+        let (w, h, a) = (&self.w, &self.h, self.h.join("A"));
+        let packed = h.join("packed");
+        fs::create_dir(&packed).unwrap();
+        let made = std::process::Command::new("tar").arg("czf").arg(packed.join("Set.tar.gz")).arg("-C").arg(&a).arg("inner").status();
+        assert!(made.unwrap().success());
+        w.go(&packed);
+        self.until(|| self.shown().len() == 1).await;
+        self.pick(&["Set.tar.gz"]);
+        self.act("open");
+        self.until(|| self.picked() == ["inner"]).await;
+        self.ok("opening an archive extracts and selects", self.picked() == ["inner"] && names(&packed) == ["Set.tar.gz", "inner"], (self.picked(), names(&packed)));
+        self.act("terminal"); // tests/run-all.sh puts a stand-in for the terminal in the path
+        let told = || fs::read_to_string(glib::home_dir().join("terminal")).unwrap_or_default();
+        self.until(|| told().ends_with('\n')).await;
+        self.ok("terminal opens in the selected folder", told() == format!("--dir={} token\n", packed.join("inner").display()), told());
+        self.end();
+    }
+
+    /// A normal folder, named as GVfs names a Google Drive.
+    async fn gdrive(&self) {
+        let (w, h) = (&self.w, &self.h);
+        let drive = h.join("gvfs/google-drive:host=example.com,user=me/My Drive");
+        let here = h.join("here");
+        fs::create_dir_all(drive.join("50%25 a%2Fb")).unwrap();
+        fs::create_dir(&here).unwrap();
+        fs::write(drive.join("letter.txt"), "hello").unwrap();
+        w.go(&drive);
+        self.until(|| self.shown().len() == 2).await;
+        self.ok("a Google Drive is listed", w.title().unwrap() == "My Drive", (self.shown(), w.title()));
+        self.shoot("gdrive").await;
+        self.pick(&["letter.txt"]);
+        for action in ["trash", "rename", "new-folder"] {
+            self.act(action);
+            wait(0.3).await;
+        }
+        w.start(vec![h.join("A/two.txt")], &drive, true);
+        wait(0.5).await;
+        let same = names(&drive) == ["50%25 a%2Fb", "letter.txt"] && h.join("A/two.txt").exists();
+        self.ok("nothing on a Google Drive is changed", same && w.visible_dialog().is_none(), names(&drive));
+        w.start(vec![drive.join("letter.txt")], &here, true);
+        self.until(|| here.join("letter.txt").exists()).await;
+        let both = names(&here) == ["letter.txt"] && drive.join("letter.txt").exists();
+        self.ok("files are copied out, and stay on the drive", both, (names(&here), names(&drive)));
+        w.go(&drive.join("50%25 a%2Fb"));
+        wait(0.4).await;
+        self.ok("a folder shows its real name", w.title().unwrap() == "50% a/b", w.title());
+        self.end();
+    }
+
     async fn tabs(&self) {
         let (w, h) = (&self.w, &self.h);
         let (a, b, inner) = (h.join("A"), h.join("B"), h.join("A/inner"));
@@ -407,15 +458,20 @@ fn main() {
     }
     fs::write(h.join("A/inner/deep.txt"), "deep").unwrap();
     fs::write(h.join("B/one.txt"), "older").unwrap();
-    let tabs = std::env::args().any(|a| a == "tabs");
+    let scenario = std::env::args().nth(1).unwrap_or_default();
     let app = App::new();
     app.connect_activate(move |app| {
-        let (app, h, out) = (app.clone(), h.clone(), out.clone());
+        let (app, h, out, scenario) = (app.clone(), h.clone(), out.clone(), scenario.clone());
         glib::spawn_future_local(async move {
             wait(2.1).await;
             let w = app.active_window().and_downcast().expect("no window opened");
             let drive = Drive { app, w, h, out, bad: RefCell::default() };
-            if tabs { drive.tabs().await } else { drive.files().await }
+            match scenario.as_str() {
+                "tabs" => drive.tabs().await,
+                "archives" => drive.archives().await,
+                "gdrive" => drive.gdrive().await,
+                _ => drive.files().await,
+            }
         });
     });
     app.run_with_args::<&str>(&[]);

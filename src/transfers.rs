@@ -189,12 +189,17 @@ impl Card {
             return;
         }
         self.shown.set(Some(p.state));
-        let (moving, what, percent) = (self.job.moving, &self.what, format!("{:.0}%", p.share() * 100.0));
+        let (doing, did) = match (self.job.extracting(), self.job.moving && !p.kept) {
+            (true, _) => ("Extracting", "Extracted"),
+            (_, true) => ("Moving", "Moved"),
+            _ => ("Copying", "Copied"),
+        };
+        let (what, percent) = (&self.what, format!("{:.0}%", p.share() * 100.0));
         self.title.set_label(&match p.state {
-            State::Done => format!("{} {what}", if moving { "Moved" } else { "Copied" }),
+            State::Done => format!("{did} {what}"),
             State::Cancelled => format!("Cancelled: {what}"),
             State::Failed => format!("Could not finish: {what}"),
-            _ => format!("{} {what}", if moving { "Moving" } else { "Copying" }),
+            _ => format!("{doing} {what}"),
         });
         self.share.set_label(&match p.state {
             State::Preparing => "Preparing…".into(),
@@ -216,12 +221,17 @@ impl Card {
         if p.active() {
             let time = if p.state == State::Running { left(p.seconds_left()) } else { "–".into() };
             let bytes = human(p.total.saturating_sub(p.copied) as f64);
-            self.details.set_label(&format!("Time left: {time}\nItems left: {} ({bytes})", p.items.saturating_sub(p.items_done)));
+            // Some archives do not say how much is inside.
+            let items = if self.job.extracting() && p.items == 0 { format!("Items extracted: {}", p.items_done) } else { format!("Items left: {} ({bytes})", p.items.saturating_sub(p.items_done)) };
+            self.details.set_label(&format!("Time left: {time}\n{items}"));
         } else {
             let took = p.took.as_secs_f64().max(0.1);
             let mut lines = vec![];
             if p.state == State::Done && p.total > 0 {
                 lines.push(format!("{} in {took:.0} s, {}/s on average", human(p.copied as f64), human(p.copied as f64 / took)));
+            }
+            if p.kept {
+                lines.push("The originals were kept, because the upload continues in the background".into());
             }
             lines.extend(p.errors.iter().take(5).map(|(name, why)| if name.is_empty() { why.clone() } else { format!("{name}: {why}") }));
             if p.errors.len() > 5 {

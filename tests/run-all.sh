@@ -4,9 +4,10 @@
 # Every test: copy safety first, then the app itself in hidden desktops, two at once.
 set -uo pipefail
 D="$(cd "$(dirname "$0")" && pwd)"; W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT; bad=0
-cd "$D/.." && cargo build --quiet --bins --examples && cargo test --quiet --lib --test engine --test update || exit 1
+cd "$D/.." && cargo build --quiet --bins --examples && cargo test --quiet --lib --test engine --test extract --test fetch --test cloud --test update || exit 1
 B="$PWD/target/debug"
-drive() { bash "$D/run.sh" "$W/$1" "$D/drive.js" "'$B/examples/drive_app' $1" > /dev/null; cp "$W/$1/applog" "$W/$1.txt"; }
+mkdir "$W/bin"; printf '#!/bin/sh\necho "$@" ${XDG_ACTIVATION_TOKEN:+token} > "$HOME/terminal"\n' > "$W/bin/xdg-terminal-exec"; chmod +x "$W/bin/xdg-terminal-exec"
+drive() { bash "$D/run.sh" "$W/$1" "$D/drive.js" "PATH='$W/bin':\$PATH '$B/examples/drive_app' $1" > /dev/null; cp "$W/$1/applog" "$W/$1.txt"; }
 mouse() {
   mkdir -p "$W/mouse/home"/{Album,Notes}; cp docs/transfers.png "$W/mouse/home/Picture.png"; echo hello > "$W/mouse/home/letter.txt"
   bash "$D/run.sh" "$W/mouse" "$D/mouse.js" "'$B/navigator'" > "$W/mouse.txt"
@@ -33,8 +34,8 @@ C
   [ -z "${KEEP:-}" ] || cp "$U"/out/*.png "$KEEP/"
 }
 [ -z "${ONLY:-}" ] || { $ONLY; cat "$W"/*.txt; exit; } # one part, such as ONLY=update
-{ drive files; update; } & { drive tabs; mouse; } & wait
-for part in files tabs mouse update; do
+{ drive files; update; } & { drive tabs; drive archives; drive gdrive; mouse; } & wait
+for part in files tabs archives gdrive mouse update; do
   echo "$part: $(grep -c ^PASS "$W/$part.txt") passed"; grep -E '^FAIL|panicked' "$W/$part.txt" && bad=1
   grep -qE '^(RESULT 0 failed|done)' "$W/$part.txt" || { echo "$part did not finish cleanly"; bad=1; }
 done

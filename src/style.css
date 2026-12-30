@@ -101,3 +101,8 @@ window.glass dialog.about-navigator sheet {
     radial-gradient(circle at 50% 0%, color-mix(in srgb, @accent_bg_color 38%, transparent), transparent 60%),
     radial-gradient(circle at 100% 100%, color-mix(in srgb, #3b82f6 22%, transparent), transparent 60%);
 }
+
+/* Cloud drives */
+.cloud-icon { color: @accent_color; }
+button.glass-tile.cloud-service { padding: 18px 6px; }
+.navigator .sidebar-row menubutton > button { min-height: 22px; min-width: 22px; padding: 0; }

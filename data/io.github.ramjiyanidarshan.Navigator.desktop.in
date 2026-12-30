@@ -5,6 +5,6 @@ Comment=Browse files in icons, lists or columns
 Exec=@BIN@ %U
 Icon=io.github.ramjiyanidarshan.Navigator
 Categories=System;FileTools;FileManager;GTK;
-MimeType=inode/directory;
+MimeType=inode/directory;application/zip;application/x-compressed-tar;application/x-bzip2-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;application/x-tar;application/x-7z-compressed;application/vnd.rar;
 Keywords=files;folder;copy;move;
 StartupNotify=true

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Reads folders in the background and keeps them up to date.
 use crate::engine::{PART, describe};
+use crate::gdrive;
 use gtk::{gio, glib, prelude::*, subclass::prelude::*};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::cmp::Ordering;
@@ -65,6 +66,13 @@ impl Row {
     }
 }
 
+impl Row {
+    fn from_drive(f: gdrive::Found) -> Self {
+        let time = f.thing.time.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+        Row { path: Some(f.path), name: f.title, size: f.thing.size.unwrap_or(0), mtime: (time, 0), is_dir: f.thing.is_dir, uri: None, origin: None }
+    }
+}
+
 mod imp {
     use super::*;
 
@@ -125,6 +133,10 @@ impl Item {
 pub fn read(path: &Path, hidden: bool) -> Result<Vec<Row>, String> {
     if is_trash(path) {
         return read_trash().map_err(|e| e.message().to_owned());
+    }
+    if gdrive::is(path) {
+        let all = gdrive::list(path).map_err(|e| describe(&e))?;
+        return Ok(all.into_iter().filter(|f| hidden || !f.title.starts_with('.')).map(Row::from_drive).collect());
     }
     let mut out = vec![];
     for e in fs::read_dir(path).map_err(|e| describe(&e))? {
@@ -359,7 +371,20 @@ pub fn search(root: &Path, text: &str, hidden: bool, stop: &Arc<AtomicBool>, fou
     let mut waiting = vec![root.to_owned()];
     while let Some(base) = waiting.pop() {
         let mut inside = vec![];
-        for e in fs::read_dir(&base).into_iter().flatten().flatten() {
+        if gdrive::is(&base) {
+            for row in read(&base, hidden).unwrap_or_default() {
+                inside.extend(row.path.clone().filter(|_| row.is_dir));
+                if row.name.to_lowercase().contains(&text) {
+                    batch.push(row);
+                    count += 1;
+                }
+            }
+            if stop.load(Relaxed) {
+                return;
+            }
+        }
+        let normal = (!gdrive::is(&base)).then_some(&base);
+        for e in normal.into_iter().flat_map(fs::read_dir).flatten().flatten() {
             if stop.load(Relaxed) {
                 return;
             }
@@ -394,6 +419,18 @@ pub fn search(root: &Path, text: &str, hidden: bool, stop: &Arc<AtomicBool>, fou
 pub fn measure(root: &Path, stop: &AtomicBool) -> Option<(u64, u64)> {
     let (mut size, mut count, mut waiting) = (0, 0, vec![root.to_owned()]);
     while let Some(base) = waiting.pop() {
+        if gdrive::is(&base) {
+            if stop.load(Relaxed) {
+                return None;
+            }
+            for row in read(&base, true).unwrap_or_default() {
+                match row.path.filter(|_| row.is_dir) {
+                    Some(folder) => waiting.push(folder),
+                    None => (size, count) = (size + row.size, count + 1),
+                }
+            }
+            continue;
+        }
         for e in fs::read_dir(&base).into_iter().flatten().flatten() {
             if stop.load(Relaxed) {
                 return None;

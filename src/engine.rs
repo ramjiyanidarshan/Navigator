@@ -1,6 +1,6 @@
 // Copyright 2026 Darshan Ramjiyani and Dwaidh Labs
 // SPDX-License-Identifier: Apache-2.0
-//! Copies and moves files, reporting real progress. No user interface in here.
+//! Copies, moves and unpacks files, reporting real progress. No user interface in here.
 //!
 //! Safety rules:
 //! - A file is written under a temporary name and only then takes its final name,
@@ -19,6 +19,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+mod extract;
+mod fetch;
+pub use extract::{AskPassword, is_archive};
+pub use fetch::{Remote, Thing};
 
 const CHUNK: usize = 2 << 20; // bytes read at a time
 const FLUSH: u64 = 32 << 20; // flush to the disk this often, so the speed shown is the disk's own
@@ -63,11 +68,13 @@ pub struct Hooks {
     pub counted: Box<dyn Fn(&Job) + Send + Sync>,
     pub sync: fn(&File) -> io::Result<()>,
     pub free: fn(&Path) -> io::Result<u64>,
+    /// Whether files saved in this folder are only uploaded later.
+    pub later: fn(&Path) -> bool,
 }
 
 impl Default for Hooks {
     fn default() -> Self {
-        Hooks { counted: Box::new(|_| ()), sync: File::sync_all, free: free_space }
+        Hooks { counted: Box::new(|_| ()), sync: File::sync_all, free: free_space, later: uploads_later }
     }
 }
 
@@ -82,6 +89,10 @@ pub struct Progress {
     pub errors: Vec<(String, String)>,
     /// (now, before) for undo; only simple renames.
     pub moved: Vec<(PathBuf, PathBuf)>,
+    /// The originals of a move were kept, as the copies are still to be uploaded.
+    pub kept: bool,
+    /// What came out of archives.
+    pub made: Vec<PathBuf>,
     pub speed: f64,
     /// (share done, bytes per second) for the graph.
     pub samples: Vec<(f64, f64)>,
@@ -113,11 +124,15 @@ impl Progress {
     }
 }
 
-/// One copy or move. Runs in its own thread; the window only reads its progress.
+/// One copy or move, or the unpacking of archives. Runs in its own thread; the window only reads its progress.
 pub struct Job {
     pub sources: Vec<PathBuf>,
     pub folder: PathBuf,
     pub moving: bool,
+    /// Set when the sources are archives to unpack.
+    unpack: Option<AskPassword>,
+    /// Set when the sources are not normal files.
+    remote: Option<Box<dyn Remote>>,
     ask: Ask,
     hooks: Hooks,
     progress: Mutex<Progress>,
@@ -130,6 +145,20 @@ impl Job {
     }
 
     pub fn with_hooks(sources: Vec<PathBuf>, folder: PathBuf, moving: bool, ask: Ask, hooks: Hooks) -> Arc<Self> {
+        Self::make(sources, folder, moving, None, None, ask, hooks)
+    }
+
+    /// Unpacks archives into a folder. Names that are taken get a number, so nothing is ever replaced.
+    pub fn extract(sources: Vec<PathBuf>, folder: PathBuf, password: AskPassword, hooks: Hooks) -> Arc<Self> {
+        Self::make(sources, folder, false, Some(password), None, Box::new(|_, _| (Action::Keep, true)), hooks)
+    }
+
+    /// Copies from a place that is not a normal folder. Never replaces anything, and never changes the originals.
+    pub fn fetch(sources: Vec<PathBuf>, folder: PathBuf, remote: Box<dyn Remote>, hooks: Hooks) -> Arc<Self> {
+        Self::make(sources, folder, false, None, Some(remote), Box::new(|_, _| (Action::Keep, true)), hooks)
+    }
+
+    fn make(sources: Vec<PathBuf>, folder: PathBuf, moving: bool, unpack: Option<AskPassword>, remote: Option<Box<dyn Remote>>, ask: Ask, hooks: Hooks) -> Arc<Self> {
         let progress = Progress {
             state: State::Preparing,
             total: 0,
@@ -139,18 +168,24 @@ impl Job {
             current: String::new(),
             errors: vec![],
             moved: vec![],
+            kept: false,
+            made: vec![],
             speed: 0.0,
             samples: vec![],
             took: Duration::ZERO,
             stop: false,
         };
-        Arc::new(Job { sources, folder, moving, ask, hooks, progress: Mutex::new(progress), wake: Condvar::new() })
+        Arc::new(Job { sources, folder, moving, unpack, remote, ask, hooks, progress: Mutex::new(progress), wake: Condvar::new() })
     }
 
     // ---- called from the window ----
     pub fn start(self: &Arc<Self>) -> JoinHandle<()> {
         let job = self.clone();
         std::thread::Builder::new().name("transfer".into()).spawn(move || Worker::new(&job).run()).expect("no thread for the transfer")
+    }
+
+    pub fn extracting(&self) -> bool {
+        self.unpack.is_some()
     }
 
     /// How far it is, as it was at this moment.
@@ -196,11 +231,13 @@ struct Worker<'a> {
     recent: VecDeque<(Instant, u64)>,
     sampled: Instant,
     buffer: Vec<u8>,
+    /// Copies made here are only uploaded later, so no original may be deleted.
+    later: bool,
 }
 
 impl<'a> Worker<'a> {
     fn new(job: &'a Job) -> Self {
-        Worker { job, plan: vec![], answer: None, recent: VecDeque::new(), sampled: Instant::now(), buffer: vec![] }
+        Worker { job, plan: vec![], answer: None, recent: VecDeque::new(), sampled: Instant::now(), buffer: vec![], later: false }
     }
 
     fn run(mut self) {
@@ -221,6 +258,12 @@ impl<'a> Worker<'a> {
     }
 
     fn work(&mut self) -> Result<(), Halt> {
+        if let Some(password) = &self.job.unpack {
+            return self.extract(password);
+        }
+        if let Some(remote) = &self.job.remote {
+            return self.fetch(remote.as_ref());
+        }
         self.prepare()?;
         self.job.lock().state = State::Running;
         for (src, dst) in std::mem::take(&mut self.plan) {
@@ -273,6 +316,7 @@ impl<'a> Worker<'a> {
         }
         let real = job.folder.canonicalize()?;
         let device = fs::metadata(&real)?.dev();
+        self.later = (job.hooks.later)(&real);
         let mut needed = 0;
         for src in &job.sources {
             let info = fs::symlink_metadata(src)?;
@@ -444,6 +488,7 @@ impl<'a> Worker<'a> {
         }
         self.job.lock().items_done += 1;
         if self.job.moving
+            && !self.later
             && fine
             && let Err(e) = fs::remove_dir(src)
         {
@@ -464,7 +509,9 @@ impl<'a> Worker<'a> {
             }
             return Err(halt);
         }
-        if self.job.moving {
+        if self.job.moving && self.later {
+            self.job.lock().kept = true;
+        } else if self.job.moving {
             fs::remove_file(src)?;
         }
         Ok(())
@@ -570,6 +617,14 @@ pub fn free_space(path: &Path) -> io::Result<u64> {
         check(libc::statvfs(path.as_ptr(), &mut disk).into())?;
         Ok(disk.f_bavail as u64 * disk.f_frsize as u64)
     }
+}
+
+/// Whether this is on a cloud drive of rclone. It takes files at once but uploads them later, and says nothing if that fails.
+fn uploads_later(path: &Path) -> bool {
+    let Ok(device) = fs::metadata(path).map(|i| i.dev()) else { return false };
+    let device = format!("{}:{}", libc::major(device), libc::minor(device));
+    let mounts = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    mounts.lines().any(|l| l.split(' ').nth(2) == Some(&device) && l.contains(" - fuse.rclone "))
 }
 
 /// Copies dates, extended attributes and permissions, permissions last as they may forbid the rest.

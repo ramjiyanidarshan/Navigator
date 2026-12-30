@@ -16,7 +16,7 @@ jobs:
       options: --shm-size=1g # the tests copy to /dev/shm, as a second disk
     steps:
       - name: Install what the build needs
-        run: dnf install -y cargo gcc git pkgconf-pkg-config util-linux gtk4-devel libadwaita-devel gnome-desktop4-devel
+        run: dnf install -y cargo gcc git gzip libarchive pkgconf-pkg-config util-linux gtk4-devel libadwaita-devel gnome-desktop4-devel
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
